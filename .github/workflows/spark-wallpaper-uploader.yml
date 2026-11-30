@@ -1,0 +1,42 @@
+name: Spark wallpaper uploader
+
+on:
+  # The normal cadence intentionally handles one queued job per run.  This
+  # keeps GitHub Actions and Firestore use modest; dispatch can drain a batch.
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+    inputs:
+      drain:
+        description: "Process up to SPARK_MAX_JOBS queued jobs"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: spark-wallpaper-uploader
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    # Do not add pull_request, issue, or comment triggers: this job receives a
+    # write-capable token and must run only for trusted repository events.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out worker
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Run queue worker
+        env:
+          FIREBASE_WEB_API_KEY: ${{ vars.FIREBASE_WEB_API_KEY || secrets.FIREBASE_WEB_API_KEY }}
+          FIREBASE_UPLOAD_WORKER_REFRESH_TOKEN: ${{ secrets.FIREBASE_UPLOAD_WORKER_REFRESH_TOKEN }}
+          FIREBASE_OWNER_EMAIL: ${{ vars.FIREBASE_OWNER_EMAIL }}
+          GITHUB_TOKEN: ${{ github.token }}
+          SPARK_DRAIN: ${{ github.event_name == 'workflow_dispatch' && inputs.drain || false }}
+          SPARK_MAX_JOBS: 10
+        run: node spark-uploader/worker.mjs
+
